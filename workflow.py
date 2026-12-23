@@ -1,5 +1,6 @@
 """Private packet ledger. Only dispatch() can reach the hosted submission button."""
 import json
+from io import BytesIO
 import re
 import secrets
 import sqlite3
@@ -77,14 +78,53 @@ def read_packet(folder, ref):
     return packet, data, files, url, issues, fingerprint
 
 
-def stage(db, folder, ref):
+def us_number(value):
+    digits = re.sub(r"[^0-9]", "", value)
+    return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
+
+
+def contact_matches(packet, files, address, phone=None):
+    if phone and "phone" in packet["answers"] and us_number(packet["answers"]["phone"]) != us_number(phone):
+        return False
+    if not address and not phone:
+        return True
+    if address and packet["answers"].get("email") != address:
+        return False
+    for key in ("resume", "cover_letter"):
+        if key not in files:
+            continue
+        item = files[key]
+        content = BytesIO(item["buffer"])
+        if item["name"].lower().endswith(".docx"):
+            from docx import Document
+            doc = Document(content)
+            text = "\n".join(p.text for p in doc.paragraphs)
+            text += " " + " ".join(r.target_ref for r in doc.part.rels.values()
+                                    if r.is_external and r.target_ref.startswith("mailto:"))
+        else:
+            from pypdf import PdfReader
+            text = "\n".join(page.extract_text() or "" for page in PdfReader(content).pages)
+        emails = set(re.findall(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]+", text))
+        if phone:
+            numbers = {us_number(n) for n in re.findall(
+                r"(?<!\d)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}(?!\d)", text)}
+            if (numbers or key == "resume") and numbers != {us_number(phone)}:
+                return False
+        if address and emails != {address}:
+            return False
+    return True
+
+
+def stage(db, folder, ref, address=None, phone=None):
     packet, data, files, url, issues, fp = read_packet(folder, ref)
+    if not contact_matches(packet, files, address, phone):
+        issues.append("Review application contact details")
     with db:
         db.execute("BEGIN IMMEDIATE")
         old = db.execute("SELECT * FROM packets WHERE ref=?", (ref,)).fetchone()
         if old and old["state"] in ("submitted", "uncertain", "reserved", "manual", "rejected"):
             return old["state"]
-        if old and old["fingerprint"] == fp and old["state"] != "stale" and old["expires"] > time.time():
+        if old and old["fingerprint"] == fp and old["state"] != "stale" and old["expires"] > time.time() and bool(issues) == (old["state"] == "blocked"):
             return old["state"]
         state = "blocked" if issues else "review"
         token = None if issues else secrets.token_hex(16)
@@ -159,6 +199,8 @@ def dispatch(db, folder, ref, config, adapter=hosted):
     if not row or row["state"] != "approved" or stopped(db, folder):
         return "held"
     packet, data, files, url, issues, fp = read_packet(folder, ref)
+    if not contact_matches(packet, files, config.get("application_email"), config.get("application_phone")):
+        issues.append("Review application contact details")
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = db.execute("SELECT * FROM packets WHERE ref=?", (ref,)).fetchone()

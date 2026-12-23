@@ -4,7 +4,9 @@ import json
 import os
 import time
 from pathlib import Path
-from portal import questions
+from datetime import datetime
+from portal import endpoint, questions
+from workflow import ZONE
 
 from engine import ROOT
 from preflight import load_config
@@ -23,11 +25,37 @@ def enqueue(db, folder, key, subject, body, attachments=()):
     print(target)
 
 
-def prepare(db, folder):
+def confirmations(db, folder, config):
+    """Replay verified events until Gmail delivery is acknowledged, once per posting."""
+    cutoff = config.get("confirmation_after_event")
+    if cutoff is None:
+        return
+    if not config.get("application_email") or config["application_email"] != config.get("review_account"):
+        raise ValueError("Check the receipt mailbox before sending")
+    rows = db.execute("""
+        SELECT p.ref,p.title,p.batch,min(e.at) AS confirmed
+        FROM packets p JOIN events e ON p.ref=e.ref
+        WHERE p.state='submitted' AND e.event='submitted'
+          AND length(trim(p.receipt))>0 AND e.rowid>?
+        GROUP BY p.ref ORDER BY confirmed""", (cutoff,))
+    for row in rows:
+        ref = row["ref"]
+        board, job = ref.rsplit("-", 1)
+        stamp = datetime.fromtimestamp(row["confirmed"], ZONE).strftime("%Y-%m-%d %H:%M %Z")
+        enqueue(db, folder, "confirmation-" + ref,
+                "Application submitted [" + ref + "]",
+                f"Your application tracker recorded a confirmed submission.\n\n"
+                f"Position: {row['title']}\nEmployer board: {board}\n"
+                f"Posting: {endpoint(board, job)}\nBatch: {row['batch']}\n"
+                f"Confirmed: {stamp}\n\nThis is a tracker notification. "
+                "The employer may send a separate acknowledgment.")
+
+
+def prepare(db, folder, address=None, phone=None):
     for path in sorted((folder / "packets").glob("*/packet.json")):
         ref = path.parent.name
         try:
-            state = stage(db, folder, ref)
+            state = stage(db, folder, ref, address, phone)
             if state != "review":
                 continue
             packet, data, files, url, issues, fp = read_packet(folder, ref)
@@ -72,7 +100,7 @@ def accept(db, account, envelope):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "inbox", "dispatch", "report", "sent",
+    parser.add_argument("action", choices=["confirmations", "prepare", "inbox", "dispatch", "report", "sent",
                                            "status", "feedback", "stop", "resolve"])
     parser.add_argument("args", nargs="*")
     args = parser.parse_args()
@@ -80,7 +108,7 @@ def main():
     db = connect(folder)
     config = load_config(ROOT)
     if args.action == "prepare":
-        prepare(db, folder)
+        prepare(db, folder, config.get("application_email"), config.get("application_phone"))
     elif args.action == "inbox":
         for path in sorted((folder / "inbox").glob("*.json")):
             try:
@@ -125,8 +153,10 @@ def main():
                 parser.error("Confirm receipt or manual handoff with evidence")
             db.execute("UPDATE packets SET receipt=? WHERE ref=?", (evidence, ref))
             event(db, ref, outcome)
-    else:
+    elif args.action == "status":
         print(report(db, folder))
+    if args.action in ("dispatch", "resolve", "confirmations"):
+        confirmations(db, folder, config)
 
 
 if __name__ == "__main__":

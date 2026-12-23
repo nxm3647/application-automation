@@ -46,3 +46,11 @@ Run `.venv/bin/python runner.py stop` or use the dashboard pause button. This ca
 ## Verification
 
 Install the locked dependencies and Playwright Chromium as described in SETUP.md. Run `.venv/bin/python -m pytest -q`. Tests exercise synthetic application pages and mock submission outcomes. No live employer submission is part of the tests.
+
+## Contact checks and individual confirmations
+
+In the ignored workflow.local.toml, set application_email to the same address as review_account and application_phone to the US contact number. Set confirmation_after_event to the current maximum events rowid when enabling future confirmations, or 0 in a new ledger. The application form and résumé must match the configured contact details in both preparation and dispatch. Check extraction failures manually. Cover letters are also checked when supplied.
+
+The local Gmail adapter should run `.venv/bin/python runner.py confirmations` before intake and after dispatch or reconciliation. This queues one notice per submitted posting with a recorded receipt after the cutoff. Send only to the verified account, check Sent for the exact subject and posting reference, then acknowledge with `runner.py sent FILE_STEM MESSAGE_ID`. Pending notices reappear until acknowledged. These messages come from the tracker and are independent of employer emails and the daily summary.
+
+The on-device scheduler and Gmail authorization are separate from the repository. Check for decisions more frequently than the 24-hour approval window. If the next run is at or after expiry, preparation can replace the prior token before inbox processing. Never extend or reuse an expired approval.

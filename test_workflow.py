@@ -188,3 +188,89 @@ def test_report_once(env):
     db.execute("INSERT INTO mail VALUES('report-test','id',1)")
     enqueue(db, folder, "report-test", "Report", "second")
     assert json.loads((folder / "outbox/report-test.json").read_text())["body"] == "first"
+
+
+def test_confirmation_delivery(env):
+    from runner import confirmations
+    db, folder, config, _ = env
+    config.update(application_email="test@example.com", review_account="test@example.com",
+                  confirmation_after_event=0)
+    for n in range(3):
+        create(env, f"test-{n}")
+        with db:
+            db.execute("UPDATE packets SET receipt='verified' WHERE ref=?", (f"test-{n}",))
+            w.event(db, f"test-{n}", "uncertain" if n == 2 else "submitted")
+    confirmations(db, folder, config)
+    paths = sorted((folder / "outbox").glob("*.json"))
+    assert [p.stem for p in paths] == ["confirmation-test-0", "confirmation-test-1"]
+    for p in paths:
+        msg = json.loads(p.read_text())
+        assert msg["to"] == "me" and not msg["attachments"]
+        db.execute("INSERT INTO mail VALUES(?,?,1)", (p.stem, p.stem))
+        p.unlink()
+    confirmations(db, folder, config)
+    assert not list((folder / "outbox").glob("*.json"))
+    with pytest.raises(ValueError):
+        confirmations(db, folder, config | {"review_account": "other@example.org"})
+
+
+def test_application_address(env):
+    authorize(env)
+    env[2]["application_email"] = "candidate@example.org"
+    assert send(env) == "stale"
+    from docx import Document
+    from io import BytesIO
+    doc = Document()
+    doc.add_paragraph("candidate@example.org")
+    blob = BytesIO()
+    doc.save(blob)
+    files = {"resume": {"name": "a.docx", "buffer": blob.getvalue()}}
+    for address, expected in [("candidate@example.org", True), ("different@example.org", False)]:
+        assert w.contact_matches({"answers": {"email": address}}, files, address) == expected
+
+
+def test_phone_and_email_review_to_receipt(env):
+    """Exercise real Word extraction and the local mail bridge without external writes."""
+    from docx import Document
+    from runner import confirmations
+
+    db, folder, config, schema = env
+    account = "candidate@example.org"
+    config.update(application_email=account, application_phone="+1 202-555-0101",
+                  confirmation_after_event=0, review_account=account)
+    create(env)
+    for name in ("email", "phone"):
+        schema["questions"].append({"label": name, "required": True,
+                                    "fields": [{"name": name, "type": "input_text"}]})
+    base = folder / "packets/test-1"
+    path = base / "packet.json"
+    packet = json.loads(path.read_text())
+    packet["files"]["resume"] = "example.docx"
+    packet["answers"].update(email=account, phone="2025550101")
+    path.write_text(json.dumps(packet))
+
+    def make_resume(phone):
+        doc = Document()
+        doc.add_paragraph(f"Example | {account} | {phone}")
+        doc.save(base / "example.docx")
+
+    make_resume("(202) 555-0199")
+    prepare(db, folder, account, config["application_phone"])
+    assert not list((folder / "outbox").glob("review-*.json"))
+    make_resume("(202) 555-0101")
+    prepare(db, folder, account, config["application_phone"])
+    notice, = (folder / "outbox").glob("review-*.json")
+    token = notice.stem.removeprefix("review-")
+    with db:
+        db.execute("INSERT INTO mail VALUES(?,?,?)", (notice.stem, "notice", int(time.time())))
+    accept(db, account, {"account": account, "from": account, "to": [account],
+                         "labels": ["SENT"], "subject": "Application decision",
+                         "id": "reply", "timestamp": int(time.time()), "body": "APPROVE " + token})
+    assert send(env) == "submitted"
+    confirmations(db, folder, config)
+    receipt, = (folder / "outbox").glob("confirmation-*.json")
+    message = json.loads(receipt.read_text())
+    assert message["subject"] == "Application submitted [test-1]"
+    assert message["to"] == "me" and message["attachments"] == []
+    assert "Software Engineer" in message["body"]
+    assert "1 attempts • 1 confirmed" in w.report(db, folder)
