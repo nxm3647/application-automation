@@ -6,8 +6,11 @@ if sys.version_info < (3, 11):
 import tomllib
 
 def check(config):
-    if config.get("mode") != "research_design" or config.get("max_daily_submissions") != 0 or config.get("require_packet_approval") is not True:
-        raise ValueError("This starter checks research_design mode with zero submissions and required approval only.")
+    limit = config.get("max_daily_submissions")
+    valid = (config.get("mode") == "research_design" and limit == 0) or (
+        config.get("mode") == "approved_dispatch" and type(limit) is int and 1 <= limit <= 20)
+    if not valid or config.get("require_packet_approval") is not True:
+        raise ValueError("Require packet approval and either research_design (0) or approved_dispatch (1-20).")
     folder = Path(config["resume_dir"]).expanduser()
     if not folder.is_dir():
         raise ValueError(f"Set resume_dir to an existing folder. Cannot access {folder}")
@@ -23,9 +26,17 @@ def check(config):
             raise ValueError("Selected file is empty.")
     return candidates[0]
 
+def load_config(root, *, local=True):
+    config = tomllib.loads((root / "workflow.toml").read_text())
+    overrides = root / "workflow.local.toml"
+    if local and overrides.exists():
+        config.update(tomllib.loads(overrides.read_text()))
+    return config
+
+
 if __name__ == "__main__":
     try:
-        print("One readable input found:", check(tomllib.loads(Path(__file__).with_name("workflow.toml").read_text())))
+        print("One readable input found:", check(load_config(Path(__file__).resolve().parent)))
         print("Extraction, link access and job preferences still need verification.")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         sys.exit(f"Input check stopped. {exc}")

@@ -10,7 +10,7 @@ from engine import ROOT
 
 st.set_page_config(page_title="Application review", layout="wide")
 st.title("Application review")
-mode = st.sidebar.radio("Workspace", ["demo", "live"])
+mode = st.sidebar.radio("Workspace", ["demo", "live"], index=int(st.query_params.get("workspace") == "live"))
 folder = ROOT / "private" / mode
 report = folder / "report.json"
 if not report.exists():
@@ -62,3 +62,21 @@ for row in data["jobs"]:
             doc.save(buf)
             st.download_button("Download cover letter draft", buf.getvalue(),
                                f"draft-{key[:10]}.docx", key="draft-" + key)
+
+if mode == "live" and (folder / "workflow.sqlite3").exists():
+    from workflow import connect, report, feedback
+    ledger = connect(folder)
+    st.header("Application queue")
+    st.text(report(ledger, folder))
+    choices = [r[0] for r in ledger.execute("SELECT ref FROM packets ORDER BY ref")]
+    if choices:
+        selected = st.selectbox("Record a preference or outcome", choices)
+        outcome = st.selectbox("Feedback", ["interested", "skip", "interview", "offer", "declined", "neutral"])
+        if st.button("Save feedback"):
+            with ledger:
+                feedback(ledger, selected, outcome)
+            st.success("Saved. The next import will use your updated priorities.")
+    if st.button("Pause all submissions"):
+        (folder / "STOP").touch()
+        st.warning("Dispatch paused.")
+    ledger.close()

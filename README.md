@@ -1,6 +1,6 @@
 # Application Automation
 
-A local job research and review engine for one candidate. Import openings, compare terms with résumé excerpts, download Word cover letter drafts and record progress in SQLite. The engine never submits forms or sends messages.
+A local job research and review engine for one candidate. Import openings, compare terms with résumé excerpts, download Word cover letter drafts and record progress in SQLite. The demo is offline. See [Approval and dispatch operations](OPERATIONS.md) for the opt-in Greenhouse adapter, Gmail review, daily limits and feedback.
 
 ## Run the demo
 
@@ -32,7 +32,7 @@ skills = ["Python", "SQL", "Tableau"]
 * For discovery, replace example with an employer's public Greenhouse board token and run `python engine.py --board example` with that token. Only the board token goes to Greenhouse. Skill matching runs locally. The company field is the board token. All recognized mentions share one category, including optional skills. Verify the requirements manually.
 * Select **live** in the dashboard for the latest real import. Refresh after each import. Each run replaces the displayed batch and keeps status history by company and job ID. Use consistent IDs across sources. Keep separate project folders for different candidates.
 
-Each score is the weighted percentage of literal term matches (50/30/15/5 respectively), normalized over supplied categories. No criteria means unscored. Matches may include negated statements. A high score does not establish eligibility. Links are inventoried, never opened automatically. The engine does not infer transferable skills, evaluate work authorization, tailor full résumés, or dispatch applications.
+Each score is the weighted percentage of literal term matches (50/30/15/5 respectively), normalized over supplied categories. No criteria means unscored. Matches may include negated statements. A high score does not establish eligibility. Links are inventoried, never opened automatically. The matching CLI does not infer transferable skills or work authorization. Dispatch is separate and requires verified, prepared files.
 
 ## Verify and maintain
 

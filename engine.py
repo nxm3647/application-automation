@@ -4,7 +4,6 @@ import hashlib
 import json
 import re
 import sqlite3
-import tomllib
 from html import unescape
 from pathlib import Path
 
@@ -16,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 from pypdf import PdfReader
 from typing import Annotated
 
-from preflight import check
+from preflight import check, load_config
+from learning import prioritize
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = {"required": 50, "responsibilities": 30, "experience": 15, "preferred": 5}
@@ -127,7 +127,7 @@ def run(resume, jobs, output, excluded=()):
         points, evidence = score(job, text)
         rows.append(dict(key=job.key, job=job.model_dump(mode="json"), score=points,
                          evidence=evidence))
-    rows.sort(key=lambda r: -1 if r["score"] is None else r["score"], reverse=True)
+    prioritize(rows, output / "workflow.sqlite3")
     report = {"links": links, "jobs": rows}
     with sqlite3.connect(output / "jobs.sqlite3") as db:
         db.execute("""CREATE TABLE IF NOT EXISTS history (
@@ -151,10 +151,7 @@ def main():
     source.add_argument("--jobs", type=Path)
     source.add_argument("--board", help="Approved Greenhouse board token")
     args = parser.parse_args()
-    config = tomllib.loads((ROOT / "workflow.toml").read_text())
-    overrides = ROOT / "workflow.local.toml"
-    if overrides.exists() and not args.demo:
-        config.update(tomllib.loads(overrides.read_text()))
+    config = load_config(ROOT, local=not args.demo)
     if args.demo:
         config.update(resume_dir=str(ROOT / "examples"), resume_file="resume.txt")
         args.jobs = ROOT / "examples/jobs.json"
