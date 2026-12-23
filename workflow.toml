@@ -1,0 +1,20 @@
+# Project settings for this workflow, independent of Codex client preferences.
+resume_dir = "~/Documents/My-folder"
+resume_file = "" # exact filename relative to resume_dir, blank requires a single match
+mode = "research_design"
+locations = []
+remote_policy = "unknown"
+seniority = []
+employment_types = []
+sponsorship_requirement = "unknown"
+salary_floor_with_currency_and_period = ""
+excluded_employers = []
+preferred_fields = []
+approved_sources = []
+max_families = 5
+listings_per_family = 5
+research_minutes = 45
+max_attempts_per_milestone = 3
+max_experiment_minutes = 20
+max_daily_submissions = 0
+require_packet_approval = true

@@ -1,0 +1,4 @@
+[
+  {"company":"Example Analytics","id":"11","title":"Data Analyst","location":"Remote","url":"https://example.org/jobs/11","required":["Python","SQL","Excel"],"responsibilities":["reporting","dashboards"],"preferred":["Tableau"]},
+  {"company":"Example Studio","id":"21","title":"Developer","location":"Hybrid","url":"https://example.org/jobs/21","required":["Java","Python"],"preferred":["Kotlin"]}
+]

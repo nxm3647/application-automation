@@ -1,0 +1,3 @@
+Alex Example
+Built Python and SQL pipelines for weekly reporting.
+Created dashboards with Tableau and maintained data quality checks.

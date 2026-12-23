@@ -1,0 +1,8 @@
+playwright
+pypdf
+python-docx
+beautifulsoup4
+pydantic
+Jinja2
+streamlit
+pytest
